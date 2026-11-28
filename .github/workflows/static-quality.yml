@@ -16,41 +16,71 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: projects/repair-agent/pyproject.toml
+
       - name: Validate Python syntax
         run: |
           python - <<'PY'
-          import pathlib, py_compile, sys
-          failures=[]
-          for p in pathlib.Path('.').rglob('*.py'):
-              if any(part in {'.git','.venv','venv','node_modules'} for part in p.parts): continue
-              try: py_compile.compile(str(p), doraise=True)
-              except Exception as e: failures.append(f'{p}: {e}')
-          if failures: print('\n'.join(failures)); sys.exit(1)
+          import pathlib
+          import py_compile
+          import sys
+
+          failures = []
+          for path in pathlib.Path('.').rglob('*.py'):
+              if any(part in {'.git', '.venv', 'venv', 'node_modules'} for part in path.parts):
+                  continue
+              try:
+                  py_compile.compile(str(path), doraise=True)
+              except Exception as exc:
+                  failures.append(f'{path}: {exc}')
+          if failures:
+              print('\n'.join(failures))
+              sys.exit(1)
           print('Python syntax OK')
           PY
+
       - name: Validate notebooks and JSON files
         run: |
           python - <<'PY'
-          import json, pathlib, sys
-          failures=[]
-          for p in list(pathlib.Path('.').rglob('*.ipynb')) + list(pathlib.Path('.').rglob('*.json')):
-              if any(part in {'.git','.venv','venv','node_modules'} for part in p.parts): continue
-              try: json.loads(p.read_text(encoding='utf-8'))
-              except Exception as e: failures.append(f'{p}: {e}')
-          if failures: print('\n'.join(failures)); sys.exit(1)
+          import json
+          import pathlib
+          import sys
+
+          failures = []
+          paths = list(pathlib.Path('.').rglob('*.ipynb')) + list(pathlib.Path('.').rglob('*.json'))
+          for path in paths:
+              if any(part in {'.git', '.venv', 'venv', 'node_modules'} for part in path.parts):
+                  continue
+              try:
+                  json.loads(path.read_text(encoding='utf-8'))
+              except Exception as exc:
+                  failures.append(f'{path}: {exc}')
+          if failures:
+              print('\n'.join(failures))
+              sys.exit(1)
           print('Notebook/JSON validation OK')
           PY
-      - name: Run self-contained portfolio tests
+
+      - name: Test Agentic Data Analyst
         run: |
           python -m pip install --disable-pip-version-check -q pytest
-          if [ -d projects/agentic-data-analyst ]; then
-            PYTHONPATH=projects/agentic-data-analyst pytest -q projects/agentic-data-analyst/tests
-          elif [ -d projects/python-ml-pipeline-cli ]; then
-            PYTHONPATH=projects/python-ml-pipeline-cli pytest -q projects/python-ml-pipeline-cli/tests
-          else
-            echo 'No self-contained portfolio test suite selected; dependency-heavy project tests require their project-specific environment.'
-          fi
+          PYTHONPATH=projects/agentic-data-analyst pytest -q projects/agentic-data-analyst/tests
+
+      - name: Install RepairAgent
+        run: python -m pip install --disable-pip-version-check -q -e 'projects/repair-agent[dev]'
+
+      - name: Lint RepairAgent
+        run: python -m ruff check projects/repair-agent/src projects/repair-agent/tests
+
+      - name: Test RepairAgent
+        run: python -m pytest -q projects/repair-agent/tests
+
+      - name: Validate RepairAgent harness
+        working-directory: projects/repair-agent
+        run: python -m repairagent selfcheck
