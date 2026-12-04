@@ -181,7 +181,6 @@ def run_pytest(
 ) -> tuple[RunResult, PytestSummary]:
     argv = [
         sys.executable,
-        "-s",
         "-m",
         "pytest",
         "-q",
