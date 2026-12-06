@@ -213,8 +213,8 @@ class RepairAgent:
                 stop_reason = "stalled"
                 break
 
-        wall_s = self.clock() - started
         verdict = verify(task, workspace, baseline, self.policy, self.sandbox)
+        wall_s = self.clock() - started
         result_obj = AgentRunResult(
             run_id=run_id,
             task_id=task.id,
