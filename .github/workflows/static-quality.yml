@@ -51,7 +51,7 @@ jobs:
           PY
       - name: Run self-contained portfolio tests
         run: |
-          python -m pip install --disable-pip-version-check -q pytest
+          python -m pip install --disable-pip-version-check -q pytest sqlglot
           mapfile -t suites < <(find projects -type f \( -name 'test_*.py' -o -name '*_test.py' \) -path '*/tests/*' -not -path '*/repair-agent/benchmarks/*' -printf '%h\n' | sort -u)
           if [ "${#suites[@]}" -eq 0 ]; then
             echo 'No test files found under projects/**/tests' >&2
