@@ -75,6 +75,15 @@ def test_successful_fix_is_resolved_and_traced(get_task: Callable[[str], Task]):
     ]
 
 
+def test_wall_time_includes_final_verification(get_task: Callable[[str], Task]):
+    clock_values = iter([0.0, 0.0, 2.5])
+    outcome = RepairAgent(
+        ScriptedClient([call("finish", summary="done")]),
+        clock=lambda: next(clock_values),
+    ).run(get_task(TASK_ID))
+    assert outcome.wall_s == 2.5
+
+
 def test_hidden_tests_are_never_shown_to_the_model(get_task: Callable[[str], Task]):
     task = get_task(TASK_ID)
     client = oracle_client(task)
