@@ -1,0 +1,105 @@
+groups:
+  - name: analystagent
+    rules:
+      - alert: AnalystDown
+        expr: up{job="analyst"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: AnalystAgent is not reachable by Prometheus
+          description: The scrape target has been down for 2 minutes. Check the container and /healthz.
+
+      - alert: AnalystLLMCircuitOpen
+        expr: analyst_circuit_state{name="llm"} == 2
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: The LLM circuit breaker is open
+          description: Requests are being refused with 503 llm_unavailable. Check the provider status and the API key.
+
+      - alert: AnalystLLMErrorRatio
+        expr: >
+          sum(rate(analyst_llm_calls_total{outcome=~"error|crash"}[5m]))
+          / clamp_min(sum(rate(analyst_llm_calls_total[5m])), 1e-9) > 0.2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: More than 20 percent of LLM calls are failing
+          description: The breaker will open at the configured threshold; investigate the provider or the key before it does.
+
+      - alert: AnalystFallbackActive
+        expr: increase(analyst_llm_fallback_total[10m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: Calls were served by the fallback model
+          description: The primary model failed during the last 10 minutes.
+
+      - alert: AnalystHigh5xxRatio
+        expr: >
+          sum(rate(analyst_http_requests_total{status=~"5.."}[5m]))
+          / clamp_min(sum(rate(analyst_http_requests_total[5m])), 1e-9) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: More than 5 percent of HTTP responses are 5xx
+          description: Includes deliberate 503 load shedding; look at analyst_rejected_requests_total by reason.
+
+      - alert: AnalystRunFailureRatio
+        expr: >
+          sum(rate(analyst_runs_total{status="failed"}[15m]))
+          / clamp_min(sum(rate(analyst_runs_total[15m])), 1e-9) > 0.3
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: More than 30 percent of agent runs end in failure
+          description: Group analyst_runs_total by stop_reason to see whether it is the model, the budget or the guard.
+
+      - alert: AnalystRunLatencyP95High
+        expr: >
+          histogram_quantile(0.95, sum by (le) (rate(analyst_run_duration_seconds_bucket[10m]))) > 30
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: p95 run duration is above 30 seconds
+          description: Tune the threshold to the model you actually run.
+
+      - alert: AnalystCapacityShedding
+        expr: increase(analyst_rejected_requests_total{reason="capacity"}[5m]) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Requests are being refused because the service is at capacity
+          description: Raise ANALYST_MAX_CONCURRENCY only if the model provider and the host can take it.
+
+      - alert: AnalystDailyCapReached
+        expr: increase(analyst_rejected_requests_total{reason=~"daily_runs|daily_tokens|daily_cost"}[15m]) > 0
+        labels:
+          severity: info
+        annotations:
+          summary: The daily usage cap was reached and requests are being refused
+          description: The cap resets at 00:00 UTC. This is the cost guard working as designed.
+
+      - alert: AnalystUnpricedRuns
+        expr: increase(analyst_unpriced_runs_total[1h]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: Runs completed without a configured price
+          description: Cost is reported as 0 for these runs and USD caps cannot trigger. Add the model to the pricing file.
+
+      - alert: AnalystGuardBlocksSpike
+        expr: rate(analyst_guard_blocks_total[15m]) > 0.1
+        for: 15m
+        labels:
+          severity: info
+        annotations:
+          summary: The SQL guard is blocking statements at a high rate
+          description: Possible probing. Review recent runs with security_blocks greater than zero.

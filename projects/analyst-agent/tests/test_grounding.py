@@ -196,3 +196,16 @@ def test_normalize_arabic():
 )
 def test_detect_language(text, expected):
     assert detect_language(text) == expected
+
+
+def test_swapped_row_values_are_rejected_when_row_labels_are_present():
+    rows = result([("USA", 523.06), ("Canada", 303.96)])
+    report = check_grounding("USA had 303.96 and Canada had 523.06", "", [rows])
+    assert not report.grounded
+    assert set(report.ungrounded) == {"303.96", "523.06"}
+
+
+def test_correct_row_values_still_pass_when_multiple_labels_share_a_sentence():
+    rows = result([("USA", 523.06), ("Canada", 303.96)])
+    report = check_grounding("USA had 523.06 and Canada had 303.96", "", [rows])
+    assert report.grounded

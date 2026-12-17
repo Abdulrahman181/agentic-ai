@@ -1,0 +1,33 @@
+services:
+  - type: web
+    name: analystagent-demo
+    runtime: docker
+    region: frankfurt
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    autoDeployTrigger: "off"
+    envVars:
+      - key: ANALYST_ENV
+        value: demo
+      - key: ANALYST_DAILY_MAX_RUNS
+        value: "50"
+      - key: ANALYST_DAILY_MAX_TOKENS
+        value: "400000"
+      - key: ANALYST_API_KEY
+        generateValue: true
+      - key: ANALYST_TRUST_PROXY
+        value: "false"
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: LLM_MODEL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+# Free instances have an ephemeral filesystem: run history and the daily counters reset on every
+# restart or redeploy. For persistence use a paid plan that supports disks and add:
+#    disk:
+#      name: analyst-runs
+#      mountPath: /app/runs
+#      sizeGB: 1
