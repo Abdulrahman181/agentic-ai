@@ -13,3 +13,5 @@ dist/
 runs/
 reports/
 data/*.db
+deploy/pricing.yaml
+deploy/metrics_token

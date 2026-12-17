@@ -88,6 +88,68 @@ def _source_values(results: Sequence[ExecutedResult]) -> list[Decimal]:
     return values
 
 
+def _row_label_constraints(
+    text: str, results: Sequence[ExecutedResult], start: int, end: int
+) -> list[Decimal] | None:
+    """If a nearby result label identifies a row, restrict values to that row.
+
+    This catches the common swapped-label error (for example, assigning Canada's
+    value to USA) while preserving the existing numeric-only answer behavior.
+    The nearest recognized label wins; ties are treated as ambiguous and fail open
+    to the existing value-level check rather than guessing a row.
+    """
+    mentions: list[tuple[int, int, tuple[Decimal, ...]]] = []
+    for result in results:
+        for row in result.shown_rows:
+            row_values = tuple(
+                value for cell in row if (value := _to_decimal(cell)) is not None
+            )
+            if not row_values:
+                continue
+            for cell in row:
+                if not isinstance(cell, str) or not cell.strip():
+                    continue
+                label = normalize_digits(cell.strip())
+                if not label or any(ch.isdigit() for ch in label):
+                    continue
+                pattern = rf"(?<!\w){re.escape(label)}(?!\w)"
+                for match in re.finditer(pattern, text, flags=re.IGNORECASE):
+                    mentions.append((match.start(), match.end(), row_values))
+    if not mentions:
+        return None
+    following = [item for item in mentions if item[0] >= end]
+    forward_prepositions = [
+        item
+        for item in following
+        if re.fullmatch(
+            r"\s+(?:for|to|in|of)\s+", text[end : item[0]], flags=re.IGNORECASE
+        )
+    ]
+    preceding = [item for item in mentions if item[1] <= start]
+    if forward_prepositions:
+        earliest_start = min(item[0] for item in forward_prepositions)
+        nearest = [
+            values
+            for mention_start, _, values in forward_prepositions
+            if mention_start == earliest_start
+        ]
+    elif preceding:
+        latest_start = max(item[0] for item in preceding)
+        nearest = [
+            values for mention_start, _, values in preceding if mention_start == latest_start
+        ]
+    elif following:
+        earliest_start = min(item[0] for item in following)
+        nearest = [
+            values for mention_start, _, values in following if mention_start == earliest_start
+        ]
+    else:
+        return None
+    if len(nearest) != 1:
+        return None
+    return list(nearest[0])
+
+
 def _string_cells(results: Sequence[ExecutedResult]) -> list[str]:
     cells: list[str] = []
     for result in results:
@@ -100,7 +162,9 @@ def _string_cells(results: Sequence[ExecutedResult]) -> list[str]:
 
 def _strip_quoted_cells(text: str, cells: Iterable[str]) -> str:
     stripped = text
-    for cell in sorted({c for c in cells if any(ch.isdigit() for ch in c)}, key=len, reverse=True):
+    for cell in sorted(
+        {c for c in cells if any(ch.isdigit() for ch in c)}, key=len, reverse=True
+    ):
         stripped = re.sub(re.escape(normalize_digits(cell)), " ", stripped, flags=re.IGNORECASE)
     return stripped
 
@@ -127,7 +191,8 @@ def check_grounding(
 
     sources = _source_values(results)
     question_numbers = {_to_decimal_text(m) for m in _NUMBER.findall(_DATE.sub(" ", question_text))}
-    for token in _NUMBER.findall(text):
+    for match in _NUMBER.finditer(text):
+        token = match.group(0)
         checked += 1
         clean = token.replace(",", "")
         try:
@@ -138,7 +203,11 @@ def check_grounding(
         if _to_decimal_text(token) in question_numbers:
             continue
         decimals = _decimals(clean)
-        if any(_matches(value, decimals, source) for source in sources):
+        row_sources = _row_label_constraints(
+            text, results, match.start(), match.end()
+        )
+        candidates = row_sources if row_sources is not None else sources
+        if any(_matches(value, decimals, source) for source in candidates):
             continue
         ungrounded.append(token)
     unique = tuple(dict.fromkeys(ungrounded))

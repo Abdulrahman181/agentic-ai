@@ -1,0 +1,36 @@
+services:
+  analyst:
+    build: .
+    image: analystagent:0.3.0
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      PORT: "8000"
+    ports:
+      - "127.0.0.1:${ANALYST_HOST_PORT:-8000}:8000"
+    volumes:
+      - analyst-runs:/app/runs
+      - ./deploy:/app/deploy:ro
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  prometheus:
+    profiles: ["monitoring"]
+    image: prom/prometheus:v2.53.0
+    ports:
+      - "127.0.0.1:${PROMETHEUS_HOST_PORT:-9090}:9090"
+    volumes:
+      - ./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    depends_on:
+      - analyst
+    restart: unless-stopped
+
+volumes:
+  analyst-runs:
+  prometheus-data:

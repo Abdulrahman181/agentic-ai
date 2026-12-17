@@ -4,8 +4,8 @@
 
 ```
               +-------------------+        +--------------------+
- question --> |   AnalystAgent    | <----> |  LLMClient         |  OpenAI-compatible HTTP
-              |   (agent/loop.py) |        |  (Groq/Ollama/...) |  or ScriptedClient in tests
+ question --> |   AnalystAgent    | <----> |  LLMClient         |  native Gemini or OpenAI-compatible HTTP
+              |   (agent/loop.py) |        |  (Gemini, Groq)    |  or ScriptedClient in tests
               +---------+---------+        +--------------------+
                         |  tool call / result
                         v
@@ -114,7 +114,8 @@ was. It is not a probability of correctness; the evaluation report shows accurac
 
 See the schema in `PLAN.md`. Large arguments and results are clipped when stored (2000 and 500
 characters). Nothing from the environment is stored. Writes are serialised with a lock so the API
-can serve concurrent requests.
+can serve concurrent requests. Since v0.2 the store runs in WAL mode with a busy timeout and migrates
+itself with `PRAGMA user_version`.
 
 ## Modes
 
@@ -122,3 +123,70 @@ can serve concurrent requests.
 and glossary hints, no tools, one attempt, SQL extracted from a fenced block (or `DECLINE`), run
 through the same guard and engine. Its answer text is a template over the returned rows, so it has no
 model-written numbers to verify.
+
+## Operations layer (v0.2)
+
+The agent core above is unchanged. v0.2 wraps it with a service shell. Nothing in `agent/`, `db/`
+or `grounding.py` imports from `ops/`; the shell depends on the core, never the reverse.
+
+```
+ HTTP request
+     |
+ +---v--------------------------------------------------------------+
+ | api.py middleware: request id, body limits, security headers,    |
+ |                    metrics, access log                           |
+ +---+--------------------------------------------------------------+
+     | auth -> validation
+ +---v---------------------+   Rejected(status, code, retry_after)
+ | OpsContext.admit()      |------------------------------------------> 429 / 503
+ |  1 rate limit (client)  |
+ |  2 circuit state        |
+ |  3 concurrency slot     |
+ |  4 daily budget         |
+ +---+---------------------+
+     | AdmissionTicket
+ +---v---------------------+      +-------------------------------+
+ | AnalystAgent (unchanged)| ---> | ResilientLLM                  |
+ +---+---------------------+      |  breaker -> primary client    |
+     |                            |  fallback breaker -> fallback |
+     |                            |  UsageMeter + PricingTable    |
+     |                            +-------------------------------+
+ +---v-----------------------------------------------------------+
+ | ticket.finish(tokens, cost): daily counters, gauges            |
+ | store.annotate_run(cost, request id, client hash, fallback)    |
+ +----------------------------------------------------------------+
+```
+
+| Module | Responsibility |
+|---|---|
+| `ops/settings.py` | Environment profiles, validation, demo defaults. Fails fast with one clear message |
+| `ops/pricing.py` | Strict user-supplied price table, cost per call, unknown prices reported as unknown |
+| `ops/resilience.py` | Circuit breaker, `ResilientLLM` (breaker, fallback, metering), concurrency limiter, token bucket, daily budget |
+| `ops/context.py` | `OpsContext`: wires the pieces, owns admission order and the ticket lifecycle |
+| `ops/metrics.py` | One Prometheus registry per instance, so tests and multiple apps never share state |
+| `ops/logs.py` | JSON and text formatters, secret redaction, request id context variable |
+| `ops/tools.py`, `ops/stub_llm.py` | `smoke` and `loadtest` clients, and the stand-in model server |
+| `llm/gemini.py` | Native Google AI Studio client: request translation, schema conversion, thought-signature store, thinking-token accounting, quota-aware retries, failure classification |
+| `ops/auth.py` | Named API keys, constant-time comparison, key-list parsing |
+| `ops/retention.py` | Background pruning of old runs |
+| `ops/preflight.py` | The live provider check behind `python -m analystagent preflight` |
+| `ops/stub_gemini.py` | Test double that enforces Google's documented request rules, served by `stub-llm` |
+| `web/` | The static demo page |
+
+Design points:
+
+- **Admission before work.** Refusals happen before any model call, in a fixed order, and release
+  whatever they took (a slot is returned if the daily budget refuses). Tickets are idempotent, so a
+  crash in the middle of a request cannot leak a slot or a daily run.
+- **The breaker sits in the LLM client, not the loop.** `ResilientLLM` implements the same
+  `LLMClient` protocol, so the loop is unaware of it. One breaker is shared by all requests and one
+  usage meter per run.
+- **Errors that are the request's fault do not trip the breaker.** HTTP 400, 404, 413, 422 and
+  malformed tool calls are excluded, so one bad prompt cannot take the service down for everyone.
+- **Accounting is exact where it can be and bounded where it cannot.** Run counts are exact because
+  admission and counting happen under one lock. Tokens and cost are known only after a run, so the
+  token and USD caps can overshoot by at most the in-flight runs times the per-run ceiling.
+- **Counters are in process memory, seeded from the store.** That makes admission fast and exact,
+  survives restarts, and fixes the deployment model at one process.
+- **Cost is data, not code.** Prices come from a user file and an unpriced model is reported as
+  unknown rather than free.

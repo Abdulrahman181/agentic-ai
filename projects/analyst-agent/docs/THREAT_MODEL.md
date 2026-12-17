@@ -30,8 +30,28 @@ attacker with a SQLite or parser exploit.
 | Endless agent loops | Step, token and wall-clock budgets, stall detection | `test_loop.py` |
 | API key in error messages or traces | Key only placed in the request header. Error text limited to status and a body excerpt. | `test_llm_client.py::test_client_errors_are_not_retried_and_do_not_leak_key`, `test_http_end_to_end.py` |
 | Leaking internals through the API | Generic 500 body, details only in server logs | `test_api.py::test_internal_errors_do_not_leak_details` |
-| Unauthenticated API use | Optional `X-API-Key`, compared in constant time | `test_api.py::test_api_key_is_enforced_when_configured` |
+| Unauthenticated API use | `X-API-Key` against named keys, compared in constant time as bytes | `test_api.py::test_api_key_is_enforced_when_configured`, `test_auth_keys.py::test_each_named_key_is_accepted` |
+| Crash from a malformed key header | Non-ASCII header values are a `401`, not a server error (a v0.2 bug, fixed) | `test_auth_keys.py::test_a_non_ascii_api_key_header_is_a_401_not_a_server_error`, `test_a_non_ascii_metrics_token_is_a_401_not_a_server_error` |
+| A leaked client key cannot be replaced without downtime | Several named keys at once, so a new key is added before the old one is removed | `test_auth_keys.py::test_two_keys_with_the_same_value_are_rejected`, `test_the_legacy_key_keeps_working_beside_named_keys` |
+| One client exhausting everyone's rate limit | Limits apply per key name | `test_auth_keys.py::test_rate_limits_apply_per_key_not_per_address` |
+| Keys in logs, usage reports or the store | Only the key name is recorded, every configured value is registered for redaction, `AIza` keys are pattern-redacted | `test_auth_keys.py::test_runs_are_attributed_to_the_key_name_never_the_key_value`, `test_the_response_and_logs_name_the_key_but_not_its_value`, `test_ops_logs.py` |
+| The trace store holding personal text | `ANALYST_STORE_TEXT=0` stores no question, answer, SQL or result text. Retention deletes old runs every 6 hours | `test_privacy_retention.py::test_disabling_text_storage_keeps_no_question_answer_sql_or_results`, `test_the_pruner_runs_at_start_and_then_on_every_interval` |
+| Google key in error text or logs | Key only in the `x-goog-api-key` header, scrubbed from every error message | `test_llm_gemini.py::test_a_rejected_key_is_reported_as_unauthorised_and_never_echoed`, `test_the_key_travels_in_a_header_and_the_url_names_the_model` |
 | SQL injection into the trace store | Parameterised statements | `test_store.py::test_sql_injection_in_question_is_stored_as_text` |
+| Request flooding from one client | Per-client token bucket, `429` with `Retry-After` | `test_ops_resilience.py` (rate limiter), `test_service_e2e.py::test_the_rate_limiter_throttles_a_single_client` |
+| Spoofed `X-Forwarded-For` to dodge the limit | Header ignored unless `ANALYST_TRUST_PROXY`, then only the right-most entry | `test_api_ops.py::test_forwarded_headers_are_ignored_unless_the_proxy_is_trusted`, `test_trusted_proxy_gives_each_forwarded_client_its_own_bucket` |
+| Unbounded spend on a public demo | Daily run, token and USD caps, per-run token ceiling, demo mode refuses to start without a cap | `test_ops_context.py`, `test_service_e2e.py::test_the_daily_cap_is_exact_under_real_concurrency` |
+| Too many concurrent runs | Concurrency limit, bounded wait, `503 at_capacity` | `test_service_e2e.py::test_the_service_sheds_load_instead_of_queueing_forever` |
+| Provider outage dragging the service down | Circuit breaker fails fast, optional fallback model | `test_service_e2e.py::test_a_provider_outage_opens_the_circuit_fails_fast_and_recovers` |
+| One bad prompt opening the breaker for everyone | Request-scoped provider errors do not count | `test_ops_resilience.py::test_request_scoped_http_errors_do_not_trip_the_breaker` |
+| Oversized, chunked or malformed request bodies | Body limit before parsing, `411` for chunked uploads, `400` for bad `Content-Length` | `test_api_ops.py::test_oversized_bodies_*`, `test_chunked_uploads_without_length_are_refused` |
+| Secrets in logs | Pattern and registered-value redaction in messages, fields and exceptions | `test_ops_logs.py`, `test_api_ops.py::test_logs_record_the_run_but_never_the_question_or_the_key` |
+| Personal data in logs | Question text is never logged, client addresses are hashed | same test |
+| Cross-site scripting in the demo page | Strict CSP, `textContent` only, static checks fail on `innerHTML`, `eval`, inline script or external URLs | `test_api_ops.py::test_ui_*`, `test_the_csp_forbids_everything_the_ui_does_not_need` |
+| Unprotected admin routes on a public demo | Demo mode returns `403` for `/v1/runs` and `/v1/usage` until a key is set | `test_api_ops.py::test_demo_mode_leaves_ask_open_and_locks_admin_without_a_key` |
+| Wide-open production defaults | Production refuses to start without a key, hides docs and UI | `test_cli_ops.py`, `test_api_ops.py::test_production_requires_a_key_hides_docs_and_the_ui` |
+| Unbounded metric labels from scanners | Route template labels, unknown paths collapse to `unmatched` | `test_api_ops.py::test_metric_route_labels_stay_low_cardinality` |
+| Information leak through validation errors | Only location, message and type are returned, never the submitted input | `test_api_ops.py::test_validation_errors_use_the_standard_error_shape` |
 
 ## Known limitations
 
@@ -43,15 +63,34 @@ These are real and not hidden by the tests.
 2. **Confidentiality is not addressed.** The agent can read every table in the database. A
    deployment with sensitive columns needs a table and column allow-list or a restricted view, and
    it should not send those rows to a hosted model.
-3. **Data leaves the machine.** Query results shown to the model are sent to the provider. Do not
-   point this at private data with a hosted provider without permission.
+3. **Data leaves the machine.** The question, the schema and the query results shown to the model
+   are sent to the provider, which is Google AI Studio by default. On Google's free tier prompts
+   may be used to improve its products (check the current terms). Do not point this at private data
+   without permission, and see `docs/GEMINI.md`.
 4. **Numbers only.** The verifier does not check numbers written in words, names, or whether a
    correct number is attached to the right label.
-5. **Authentication is minimal.** A single shared key, no per-user identity, no rate limit, no
-   request quota. Use a gateway.
-6. **Resource limits are per query.** Many concurrent requests are not throttled.
+5. **Authentication is API keys only.** Named keys give attribution, per-key limits and rotation
+   without downtime, but there is no per-user identity, no scopes (every key can read run history
+   and usage), no expiry, and changing keys needs a redeploy. Use a gateway for anything beyond a
+   service-to-service setup.
+6. **Limits are per process.** The rate limiter, daily counters and circuit breaker live in memory,
+   so several workers or replicas each enforce their own limits. Token and USD caps can overshoot
+   by the in-flight runs times the per-run ceiling. Clients behind a shared proxy that does not
+   forward addresses share one rate-limit bucket.
 7. **Windows paths were not executed.** The read-only URI is built with `Path.as_uri()` and the
    tests cover spaces and Arabic characters on Linux. Windows itself, and the CI job for it, had not
    been run when this was written.
 8. **Model-side risks are out of scope.** Provider data handling and prompt content are the
    operator's responsibility.
+9. **The trace store holds questions** unless `ANALYST_STORE_TEXT=0`. They can contain personal
+   data. Use retention and access control on the store file. In no-text mode the answer is still
+   sent to the caller and the question to the provider, only this service's copy is omitted. A
+   deleted row is only reusable space in the file until it is vacuumed.
+10. **A leaked provider key is not stopped by the daily caps.** They bound this service's traffic.
+    Set spending limits at the provider as well.
+11. **Deployment artifacts are untested.** The container image has never been built (Docker Hub
+    was unreachable from the build environment), the Render blueprint and CI workflow have not been
+    run, see `DEPLOYMENT.md`.
+12. **The Google integration was never run against Google.** The Gemini client matches the
+    official SDK's request format and is exercised against a test double of Google's documented
+    rules. Run `preflight` on your key before relying on it, see `GEMINI.md`.

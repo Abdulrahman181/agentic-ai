@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "analystagent"
-version = "0.1.0"
-description = "Arabic and English natural-language analyst agent over SQLite with a read-only SQL guard, grounded answers and an evaluation harness"
+version = "0.3.0"
+description = "Arabic and English natural-language analyst agent over SQLite with a read-only SQL guard, grounded answers, an evaluation harness and an operations layer: metrics, cost tracking, resilience and a demo service"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
@@ -17,6 +17,7 @@ dependencies = [
     "pyyaml>=6",
     "fastapi>=0.110",
     "uvicorn>=0.29",
+    "prometheus-client>=0.20",
 ]
 
 [project.optional-dependencies]
@@ -29,7 +30,7 @@ analystagent = "analystagent.cli:app"
 where = ["src"]
 
 [tool.setuptools.package-data]
-analystagent = ["semantic/resources/*.yaml"]
+analystagent = ["semantic/resources/*.yaml", "web/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

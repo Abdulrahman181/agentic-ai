@@ -1,0 +1,36 @@
+services:
+  stub-llm:
+    build: .
+    image: analystagent:0.3.0
+    command:
+      - analystagent
+      - stub-llm
+      - --host
+      - "0.0.0.0"
+      - --port
+      - "9100"
+    expose:
+      - "9100"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9100/__stub/config', timeout=2)"
+      interval: 30s
+      timeout: 5s
+      start_period: 5s
+      retries: 3
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  analyst:
+    depends_on:
+      - stub-llm
+    environment:
+      LLM_PROVIDER: ollama
+      LLM_MODEL: stub-model
+      LLM_BASE_URL: http://stub-llm:9100/v1

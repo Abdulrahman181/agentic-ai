@@ -43,25 +43,31 @@ class OpenAICompatClient:
         url = settings.base_url.rstrip("/") + "/chat/completions"
 
         last_error = "no attempt made"
+        last_status: int | None = None
         for attempt in range(settings.max_retries + 1):
             started = time.perf_counter()
             try:
                 response = self._http.post(url, json=payload, headers=headers)
             except (httpx.TimeoutException, httpx.TransportError) as exc:
                 last_error = type(exc).__name__
+                last_status = None
                 self._backoff(attempt, None)
                 continue
             latency = time.perf_counter() - started
             if response.status_code in RETRYABLE_STATUS:
                 last_error = f"HTTP {response.status_code}"
+                last_status = response.status_code
                 self._backoff(attempt, response.headers.get("retry-after"))
                 continue
             if response.status_code == 400 and "tool_use_failed" in response.text:
                 raise LLMToolFormatError("provider rejected a malformed tool call")
             if response.status_code >= 400:
-                raise LLMError(f"HTTP {response.status_code}: {response.text[:300]}")
+                raise LLMError(
+                    f"HTTP {response.status_code}: {response.text[:300]}",
+                    status=response.status_code,
+                )
             return self._parse(response, latency)
-        raise LLMError(f"retries exhausted ({last_error})")
+        raise LLMError(f"retries exhausted ({last_error})", status=last_status)
 
     def _backoff(self, attempt: int, retry_after: str | None) -> None:
         if attempt >= self._settings.max_retries:
