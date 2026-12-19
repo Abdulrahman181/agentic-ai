@@ -59,7 +59,7 @@ NEW_RUN_COLUMNS = {
     "fallback_used": "INTEGER",
     "key_name": "TEXT",
 }
-ANNOTATE_FIELDS = frozenset(NEW_RUN_COLUMNS)
+ANNOTATE_FIELDS = frozenset(NEW_RUN_COLUMNS) | {"model"}
 BUSY_TIMEOUT_MS = 5000
 
 NOT_STORED = "[not stored]"
