@@ -1,5 +1,8 @@
-import argparse, json
+import argparse
+import json
+
 from .agent import SafeAgent
+
 
 def main() -> None:
     p=argparse.ArgumentParser(description="Run the safe deterministic data analyst agent")

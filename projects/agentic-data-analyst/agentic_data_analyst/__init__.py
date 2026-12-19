@@ -1,1 +1,1 @@
-from .agent import SafeAgent
+from .agent import SafeAgent as SafeAgent
