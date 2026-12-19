@@ -127,7 +127,7 @@ def _row_label_constraints(
     for marker in _GROUPED_LABELS.finditer(text, 0, start):
         if marker.end() <= start:
             grouped_before = marker
-    sentence_boundary = r"(?<!\d)\.(?!\d)|[!?؟\n]"
+    sentence_boundary = r"(?<!\d)\.(?!\d)|[;!?؟\n]"
     in_grouped_clause = bool(
         (
             grouped_after
