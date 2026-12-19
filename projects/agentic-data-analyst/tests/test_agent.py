@@ -2,7 +2,6 @@ from pathlib import Path
 
 from agentic_data_analyst.agent import SafeAgent
 
-
 SAMPLE = Path(__file__).parents[1] / "examples" / "sample.csv"
 
 
