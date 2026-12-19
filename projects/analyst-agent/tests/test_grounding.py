@@ -219,6 +219,14 @@ def test_grouped_labels_fall_back_to_value_level_grounding():
     assert report.grounded
 
 
+def test_grouped_marker_before_values_falls_back_to_value_level_grounding():
+    rows = result([("USA", 523.06), ("Canada", 303.96)])
+    report = check_grounding(
+        "USA and Canada, respectively, had 523.06 and 303.96", "", [rows]
+    )
+    assert report.grounded
+
+
 def test_grouped_label_bypass_does_not_cover_later_sentences():
     rows = result([("USA", 523.06), ("Canada", 303.96)])
     report = check_grounding(
