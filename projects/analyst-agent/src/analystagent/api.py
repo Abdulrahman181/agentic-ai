@@ -486,10 +486,14 @@ def create_app(
             else:
                 ticket.finish(resilient.meter.total_tokens, resilient.meter.cost_usd)
         meter = resilient.meter
+        reported_model = (
+            "mixed" if meter.fallback_used or len(meter.models) > 1 else model_name
+        )
         rid = request_id_var.get()
         if outcome.run_id is not None:
             store.annotate_run(
                 outcome.run_id,
+                model=reported_model,
                 cost_usd=meter.cost_usd,
                 cost_known=meter.cost_known,
                 request_id=rid,
@@ -509,11 +513,12 @@ def create_app(
             outcome.query_errors,
         )
         if meter.calls and not meter.cost_known:
-            metrics.observe_cost(model_name, 0.0, False)
+            metrics.observe_cost(reported_model, 0.0, False)
         LOGGER.info(
             "run finished",
             extra={
                 "run_id": outcome.run_id,
+                "model": reported_model,
                 "status": outcome.status,
                 "stop_reason": outcome.stop_reason,
                 "confidence": outcome.confidence,
@@ -532,7 +537,7 @@ def create_app(
         return _to_response(
             outcome,
             request_id=rid,
-            model=model_name,
+            model=reported_model,
             cost_usd=meter.cost_usd,
             cost_known=meter.cost_known,
             fallback_used=meter.fallback_used,

@@ -209,3 +209,11 @@ def test_correct_row_values_still_pass_when_multiple_labels_share_a_sentence():
     rows = result([("USA", 523.06), ("Canada", 303.96)])
     report = check_grounding("USA had 523.06 and Canada had 303.96", "", [rows])
     assert report.grounded
+
+
+def test_grouped_labels_fall_back_to_value_level_grounding():
+    rows = result([("USA", 523.06), ("Canada", 303.96)])
+    report = check_grounding(
+        "USA and Canada had 523.06 and 303.96, respectively", "", [rows]
+    )
+    assert report.grounded

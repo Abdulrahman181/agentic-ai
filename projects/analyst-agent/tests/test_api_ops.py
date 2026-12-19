@@ -347,8 +347,20 @@ def test_fallback_serves_the_run_when_the_primary_fails(chinook):
     )
     body = ask(client).json()
     assert body["status"] == "answered" and body["fallback_used"] is True
+    assert body["model"] == "mixed"
     assert body["cost_usd"] == pytest.approx(0.00014)
-    assert store.get_run(body["run_id"])["fallback_used"] == 1
+    run = store.get_run(body["run_id"])
+    assert run["fallback_used"] == 1 and run["model"] == "mixed"
+    usage = store.usage_report(days=1)
+    assert usage["by_model"] == [
+        {
+            "model": "mixed",
+            "runs": 1,
+            "tokens": 240,
+            "cost_usd": 0.00014,
+            "unknown_cost_runs": 0,
+        }
+    ]
     assert "analyst_llm_fallback_total 2.0" in client.get("/metrics").text
 
 

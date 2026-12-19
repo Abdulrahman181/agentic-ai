@@ -11,6 +11,7 @@ from analystagent.text import normalize_digits
 _DATE = re.compile(r"\d{4}-\d{2}(?:-\d{2})?")
 _LIST_MARKER = re.compile(r"(?m)^\s*\d{1,3}[.)]\s")
 _NUMBER = re.compile(r"(?<![\w.])-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?")
+_GROUPED_LABELS = re.compile(r"\brespectively\b|على التوالي", flags=re.IGNORECASE)
 
 
 DEFAULT_SHOWN_ROWS = 30
@@ -116,6 +117,12 @@ def _row_label_constraints(
                 for match in re.finditer(pattern, text, flags=re.IGNORECASE):
                     mentions.append((match.start(), match.end(), row_values))
     if not mentions:
+        return None
+    # Several labels followed by several values (often with “respectively”)
+    # do not provide a safe one-value-to-one-row mapping. Fall back to the
+    # value-level check rather than assigning every value to the last label.
+    preceding_mentions = [item for item in mentions if item[1] <= start]
+    if _GROUPED_LABELS.search(text) and len(preceding_mentions) >= 2:
         return None
     following = [item for item in mentions if item[0] >= end]
     forward_prepositions = [
