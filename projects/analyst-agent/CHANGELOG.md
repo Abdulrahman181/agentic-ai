@@ -25,7 +25,7 @@ v0.2 endpoint and command are unchanged. All 402 v0.1 tests pass without modific
   not only at startup.
 - Log redaction of Google API keys (`AIza...`).
 - Test double of Google's documented request rules (`ops/stub_gemini.py`), served by `stub-llm`.
-- 586 new tests (988 in total), including PromQL validation through the development dependency `promql-parser`.
+- 588 new tests (990 in total), including PromQL validation through the development dependency `promql-parser`.
 
 ### Changed
 
