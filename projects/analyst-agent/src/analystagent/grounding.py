@@ -122,7 +122,12 @@ def _row_label_constraints(
     # do not provide a safe one-value-to-one-row mapping. Fall back to the
     # value-level check rather than assigning every value to the last label.
     preceding_mentions = [item for item in mentions if item[1] <= start]
-    if _GROUPED_LABELS.search(text) and len(preceding_mentions) >= 2:
+    grouped_marker = _GROUPED_LABELS.search(text, pos=end)
+    in_grouped_clause = bool(
+        grouped_marker
+        and not re.search(r"(?<!\d)\.(?!\d)|[!?؟\n]", text[end : grouped_marker.start()])
+    )
+    if in_grouped_clause and len(preceding_mentions) >= 2:
         return None
     following = [item for item in mentions if item[0] >= end]
     forward_prepositions = [
